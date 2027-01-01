@@ -221,6 +221,7 @@ class RouterTest(unittest.TestCase):
             self.assertIn("fine", model, name)
             self.assertEqual(t3.count("is private"), 4, name)
             self.assertNotIn('"id": 1,', t3)
+            self.assertNotIn('"error": {', t3)  # T3 would show a text of its own instead of the reason.
 
     def test_codex_history_in_pieces_is_refused(self):
         item = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": self.HISTORY.format("private: x y", "go")}]}
@@ -265,7 +266,7 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(self.got("ajax") if len(texts) == 0 else "", "")
         for number, text in enumerate(texts, 2):
             process.stdin.write(json.dumps({"id": number, "method": "session/prompt", "params": {
-                "sessionId": session, "prompt": [{"type": "text", "text": text}]}}) + "\n")
+                "sessionId": session, "prompt": [{"type": "text", "text": part} for part in ([text] if isinstance(text, str) else text)]}}) + "\n")
             process.stdin.flush()
             while True:
                 got.append(json.loads(process.stdout.readline()))
@@ -291,6 +292,16 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(got[-1]["result"]["stopReason"], "end_turn")
         self.assertIn("--chat\nc1", self.got("ajax.args"))
         self.assertNotIn("user_request", self.got("ajax"))
+
+    def test_ajax_gets_only_the_words_of_the_user(self):
+        context = '<external_page updated_at="now">\nT3-TEXT\n</external_page>'
+        rules = "<runtime_info>T3-TEXT [http.ts:42](/abs/http.ts:42)</runtime_info>\n\n<pull_request_linking>T3-TEXT</pull_request_linking>"
+        self.acp([context, "<t3_code_instructions>\nT3-TEXT\n</t3_code_instructions>\n\n<user_request>\nFix a poem\n</user_request>", rules],
+                 ["and now?", rules], [self.HISTORY.format("my plan", "What now?"), rules], ["<runtime_info> what is this?"])
+        asked = self.got("ajax")
+        self.assertNotIn("T3-TEXT", asked)
+        for words in ("Fix a poem", "and now?", "my plan", "What now?", "<runtime_info> what is this?"):
+            self.assertIn(words, asked)
 
     def test_ajax_as_a_model_keeps_private_chats_off_the_web(self):
         got = self.acp("private: I owe 300 euro", "and now?")
