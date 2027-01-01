@@ -129,7 +129,7 @@ def new_chat(url, token, task):
 
 def main():
     parser = argparse.ArgumentParser(prog="ajax", description=__doc__)
-    parser.add_argument("task")
+    parser.add_argument("task", help="- reads it from stdin, which keeps it out of the process list")
     parser.add_argument("-f", "--file", action="append", default=[], help="text to read; - is stdin")
     parser.add_argument("--web", action="store_true", help="allow the web together with --file")
     parser.add_argument("--no-web", action="store_true", help="never use the web")
@@ -141,6 +141,10 @@ def main():
         if not args.quiet:
             print(f"ajax: {text}", file=sys.stderr, flush=True)
 
+    if args.task == "-":
+        if "-" in args.file:
+            raise AjaxError("stdin can hold the task or a file, not both")
+        args.task = sys.stdin.read().strip()
     message = args.task
     for name in args.file:
         text = sys.stdin.read() if name == "-" else Path(name).read_text(errors="replace")

@@ -1,20 +1,36 @@
 """Runs the real program with stand-ins for the models. python test_router.py"""
 
+import importlib.machinery
+import importlib.util
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROUTER = Path(__file__).with_name("agent-router")
 TITLE = '{"type":"object","properties":{"title":{},"needsRefinement":{}}}'
 # Each stand-in writes down what it was given, so a test can prove what never left.
 FAKE = """#!/bin/sh
+printf '%s\\n' "$@" >> "$CALLS/NAME.args"
 { printf '%s\\n' "$@"; cat; } >> "$CALLS/NAME"
+{ pwd; ls -A; } > "$CALLS/NAME.folder"
 BODY
 """
+
+
+def load_router():
+    loader = importlib.machinery.SourceFileLoader("agent_router", str(ROUTER))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_router", loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(module)
+    return module
 
 
 class RouterTest(unittest.TestCase):
@@ -67,6 +83,30 @@ class RouterTest(unittest.TestCase):
         for text in ("fix my code in app.py", "claude: what do you think?", "/review", "<x>"):
             self.assertEqual(self.say(text, "s0")["decision"], "block", text)
         self.assertEqual(self.got("ajax").count("--no-web"), 8)
+
+    def test_the_process_list_never_shows_a_question(self):
+        self.say("private: I owe 300 euro")
+        self.say("What is the capital of France?", "other")
+        (self.root / "a.log").write_text("port is 8080 today")
+        self.run_router("digest", str(self.root / "a.log"), "port?")
+        self.assertIn("300 euro", self.got("ajax"))
+        for text in ("300 euro", "France", "port"):
+            self.assertNotIn(text, self.got("ajax.args"))
+
+    def test_a_router_that_cannot_start_blocks(self):
+        command = load_router().PROMPT_HOOK.replace(str(Path.home()), str(self.root))
+        def start():
+            return subprocess.run(["sh", "-c", command], input='{"prompt": "private: x"}', env=self.env, text=True, capture_output=True)
+        self.assertEqual(start().returncode, 2)  # The file is missing.
+        program = self.root / ".local/bin/agent-router"
+        program.parent.mkdir(parents=True)
+        for body in ("#!/no/such/python\n", "#!/usr/bin/env python3\nsyntax error\n", "#!/bin/sh\nkill -9 $$\n"):
+            program.write_text(body)
+            program.chmod(0o755)
+            self.assertEqual(start().returncode, 2, body)
+            self.assertIn("not sent to any model", start().stderr)
+        program.write_text("#!/bin/sh\ncat >/dev/null; echo fine\n")
+        self.assertEqual((start().returncode, start().stdout), (0, "fine\n"))
 
     def test_private_chat_blocks_when_ajax_fails(self):
         self.fake("ajax", "echo down >&2; exit 1")
@@ -137,6 +177,12 @@ class RouterTest(unittest.TestCase):
         self.assertIn("NOT IN THE FILE, do not use: port is 9090 today", out)
         self.assertIn("2: ERROR disk full", out)
 
+    def test_a_file_name_cannot_add_a_command(self):
+        path = self.root / "a'; touch owned; '.log"
+        path.write_text("fine\n" * 7000)
+        command = self.tool("Read", file_path=str(path)).split("`")[1]
+        self.assertEqual(shlex.split(command)[:3], ["agent-router", "digest", str(path)])
+
     def test_long_secrets_never_reach_gemini(self):
         path = self.root / "a.log"
         path.write_text("password: hunter2hunter2\n" + "fine\n" * 9000)
@@ -175,6 +221,64 @@ class RouterTest(unittest.TestCase):
         self.assertIsNone(self.tool("Bash", command="cd r && git commit -m x"))
         self.assertIn("+x = 1", self.got("codex"))
 
+    def test_second_look_sees_only_the_diff(self):
+        self.repo("x = 1\n" * 50)
+        (self.root / "r" / ".env").write_text("KEY=hunter2")
+        self.tool("Bash", command="cd r && git commit -m x")
+        for name in "abc":
+            (self.root / "r" / f"{name}.py").write_text("x = 1\n" * 50)
+        subprocess.run(["git", "-C", self.root / "r", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "y"],
+                       check=True, capture_output=True)
+        self.tool("Bash", command="cd r && git commit -m x")
+        for name in ("copilot", "codex"):
+            folder = self.got(f"{name}.folder").splitlines()
+            self.assertEqual(len(folder), 1, name)
+            self.assertNotIn(str(self.root / "r"), folder[0])
+            self.assertNotIn("hunter2", self.got(name))
+
+    def test_second_look_writes_nothing_in_the_repository(self):
+        self.repo("x = 1\n" * 50, "é b.py")
+        (self.root / "r" / ".env").write_text("KEY=hunter2")
+        before = sorted((self.root / "r/.git").rglob("*"))
+        self.assertIn("says", self.tool("Bash", command="cd r && git commit -m x"))
+        self.assertIn("+x = 1", self.got("copilot"))
+        self.assertEqual(sorted((self.root / "r/.git").rglob("*")), before)
+
+    @unittest.skipUnless(shutil.which("codex"), "Codex is not installed")
+    def test_the_real_codex_gets_no_tool_that_reads(self):
+        """Shows what the installed Codex offers its model, by standing in for OpenAI. An update can add a tool."""
+        asked = []
+
+        class OpenAI(BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked.append(self.rfile.read(int(self.headers["Content-Length"])).decode())
+                self.send_error(400)
+
+            def do_GET(self):
+                self.send_error(404)
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), OpenAI)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        *command, stdin = load_router().SECOND_LOOK["Codex"]
+        provider = f'{{name="t",base_url="http://127.0.0.1:{server.server_port}/v1",wire_api="responses"}}'
+        (self.root / ".codex").mkdir()
+        subprocess.run([shutil.which("codex"), *command[1:], "-c", 'model_provider="t"', "-c", f"model_providers.t={provider}", stdin],
+                       input="hi", cwd=self.root, env={**self.env, "PATH": os.environ["PATH"], "CODEX_HOME": str(self.root / ".codex")},
+                       text=True, capture_output=True, timeout=60)
+        self.assertTrue(asked, "Codex did not ask its model anything")
+        request = json.loads(asked[0])
+        tools = json.dumps([request.get("tools"), [part for part in request["input"] if part.get("type") == "additional_tools"]])
+        self.assertIn("apply_patch", tools)  # Refused by the read-only sandbox. It proves that this test sees the tools.
+        found = {name for name in ("exec_command", "shell_command", "local_shell", "write_stdin", "view_image", "web_search", "web__run",
+                                   "spawn_agent", "read_file", "list_dir", "grep_files", "js_repl") if name in tools.split("All nested tools")[0]
+                 or f"tools: {{ {name}(" in tools}
+        self.assertEqual(found, set())
+
     def test_secrets_in_a_diff_stay_here(self):
         self.repo("password = 'hunter2hunter2'\n" * 50)
         self.assertIsNone(self.tool("Bash", command="cd r && git commit -m x"))
@@ -207,6 +311,16 @@ class RouterTest(unittest.TestCase):
         text = "BEGIN THREAD REFERENCE\nUser: private: I owe 300\nEND THREAD REFERENCE"
         self.assertEqual(self.as_claude("-p", "--json-schema", schema, stdin=text).returncode, 1)
         self.assertEqual(self.got("claude"), "")
+
+    def test_the_hook_is_always_there(self):
+        """Another Claude account has its own settings file, without the hooks."""
+        for given in (["--settings", '{"a": 1}'], ['--settings={"a": 1}'], []):
+            (self.root / "claude.args").unlink(missing_ok=True)
+            self.as_claude("--input-format", "stream-json", *given)
+            lines = self.got("claude.args").splitlines()
+            settings = json.loads(lines[lines.index("--settings") + 1])
+            self.assertIn("agent-router hook", settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
+            self.assertEqual(settings.get("a"), 1 if given else None)
 
     def test_answer_is_shown(self):
         event = {"type": "system", "subtype": "informational", "session_id": "s",

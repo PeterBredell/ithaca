@@ -57,6 +57,12 @@ class AjaxTest(unittest.TestCase):
     def turn(self):
         return FakeOdysseus.forms["/api/chat_stream"]
 
+    def test_the_task_can_come_from_stdin(self):
+        result = self.run_ajax(event(delta="ok") + DONE, "--no-web", "-", stdin="private thing")
+        self.assertEqual(result.stdout, "ok\n")
+        self.assertIn("private thing", self.turn()["message"])
+        self.assertEqual(self.run_ajax(DONE, "-f", "-", "-", stdin="x").returncode, 1)
+
     def test_prints_only_the_answer_and_unlisted_sources(self):
         result = self.run_ajax(
             ": heartbeat\n\n" + event(delta="hmm", thinking=True) + event(type="tool_start", tool="web_search", command="x")
