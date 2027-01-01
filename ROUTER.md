@@ -1,6 +1,6 @@
 # agent-router
 
-Starts the right model without being asked. One Python file, no dependencies.
+Starts the right model without being asked. One Python file, no dependencies. This page explains how it works; [GUIDE.md](GUIDE.md) explains how to use it.
 
 | What happens | Who does it |
 |---|---|

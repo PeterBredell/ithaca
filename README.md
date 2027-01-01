@@ -2,6 +2,8 @@
 
 One workflow for [T3 Code](https://github.com/pingdotgg/t3code) and [Odysseus](https://github.com/odysseus-dev/odysseus). You type in one place and the right model answers: a local one (Ajax) for plain questions and private chats, Claude for the real work, and Gemini, Copilot or Codex for long text and second looks.
 
+[![Demo: a plain question and a private chat in T3 Code are answered by the local model](docs/demo.gif)](docs/ithaca-beta.mp4)
+
 - **Ask in T3, answered on your PC.** A plain question in a new chat goes to Ajax. If Ajax fails, Claude takes over and says so.
 - **`private:` keeps a chat on your PC.** Start a message with it, and every later message in that chat is answered by Ajax or blocked. Claude, Codex, Copilot and Antigravity refuse that chat.
 - **Ajax is a model in T3.** Pick it like any other, watch its steps, and open the same chat in Odysseus.
@@ -30,6 +32,8 @@ ithaca --off         # disconnect Claude Code and T3 Code
 ithaca --uninstall   # also remove the programs and the service
 ```
 
+Then read [GUIDE.md](GUIDE.md): what to type, and what happens by itself.
+
 Gemini, Copilot and Codex are optional. Without them, Claude does that work itself.
 
 ## Measured: cheaper, but slower
@@ -52,7 +56,12 @@ All answers were right. On the long log, Claude alone once searched cleverly and
 - Private means that the chat does not leave your PC. It is not encrypted there. Read [SECURITY.md](SECURITY.md) before you rely on it.
 - Everything else can go to the cloud: Claude, Gemini, GitHub Copilot and OpenAI Codex see what they get.
 
-[ROUTER.md](ROUTER.md) explains what goes where, and [TODO.md](TODO.md) what was tested.
+## Documentation
+
+- [GUIDE.md](GUIDE.md): daily use, what you type and what happens.
+- [ROUTER.md](ROUTER.md): how it works inside.
+- [SECURITY.md](SECURITY.md): what is private, what is not, and how to report a problem.
+- [TODO.md](TODO.md): what was tested, with the results.
 
 ## Tests
 

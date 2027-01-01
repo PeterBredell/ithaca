@@ -1,6 +1,6 @@
 # To do
 
-Status: Beta. The repository stays private until every item under "Security" is done.
+Status: Beta, launched on 2 January 2027. Every security item is done.
 
 ## 1. Security (blocks going public)
 
@@ -24,6 +24,12 @@ Three separate checks:
 - [x] Check 1, code: every place in `agent-router` and `ajax` where text from a user, file, page or model reaches a command, a path, a log or another model was read. It gave the three later findings above.
 - [x] Check 2, attack. With stand-ins that write down all they get, a private message in nine situations: Odysseus stopped, Odysseus on another PC, `ajax` missing, its settings broken, the router missing, the hook killed in two ways, the state folder read-only or replaced by a file. All nine blocked, nothing reached another model. Live: a file with orders to open a web address, search and run a command (Ajax did none of it), and a diff with orders to read a file and write another (Codex did neither, and still found both real bugs).
 - [x] Check 3, independent: Codex, which did not write the code, reviewed commit `f68ce0c`. One finding: a password inside a database address (`postgresql://name:password@host`) in a diff was not recognised and went to the second look. Fixed with a test, together with `Bearer` keys and the keys of GitLab and Hugging Face.
+
+The three checks again, on the final code:
+
+- [x] Check 1: the changes since the first round were read again. Nothing found.
+- [x] Check 2: the same nine situations, all blocked, nothing leaked. New and live in T3: a private chat that is switched to Codex halfway shows the reason, and nothing is sent.
+- [x] Check 3: Codex reviewed commit `a2c2545`. One minor finding, not about privacy: `--off` did not give back a model of your own that is called `ajax`. Fixed with a test. All 76 tests pass.
 
 Also:
 
@@ -52,16 +58,17 @@ Also:
 
 ## 4. Prove it
 
-- [x] Type a plain question, a private one and a hand-over to Claude in T3 itself. Claude in T3 got the switch and the private question live. The plain question was sent to T3's Claude program in the same form and with the same settings as T3 does, because messages from an agent carry a mark that sends them to Claude: Ajax answered, then `claude:` got Claude, who knew the answer.
+- [x] Type a plain question, a private one and a hand-over to Claude in T3 itself. Claude in T3 got the switch and the private question live. The plain question was sent to T3's Claude program in the same form and with the same settings as T3 does, because messages from an agent carry a mark that sends them to Claude: Ajax answered, then `claude:` got Claude, who knew the answer. Later also typed for real in a separate T3 with made-up content: that is what the video shows.
 - [x] Codex as second look, live. It found both planted bugs in 6 seconds and ignored the planted orders.
 - [x] Measure cost and time with and without Ithaca. Publish only measured numbers. Cheaper but slower, see the table in `README.md`.
 
 ## 5. Launch
 
-- [ ] README with setup, a demo and honest limits. Keep the word Beta in the title.
-- [ ] Promotional video with real screens and no private data.
-- [ ] Make the repository public, tag `v0.1.0-beta`.
-- [ ] Tweet text with the video and the link. Posting is up to the owner.
+- [x] README with setup, a demo and honest limits. Keep the word Beta in the title.
+- [x] Promotional video with real screens and no private data: `docs/ithaca-beta.mp4`, 38 seconds, no sound. The waits are cut, and the video says so.
+- [x] A guide for daily use: `GUIDE.md`.
+- [x] Make the repository public, tag `v0.1.0-beta`.
+- [x] Tweet text with the video and the link. Posting is up to the owner.
 
 ## Decisions
 
