@@ -62,7 +62,7 @@ LONG_TEXT = {".log", ".txt", ".md", ".csv", ".tsv", ".json", ".jsonl", ".html", 
 CODE = re.compile(r"\.(py|js|jsx|ts|tsx|mjs|lua|luau|gd|sh|c|cc|cpp|h|rs|go|java|kt|php|rb|sql|vue|svelte|cs|swift)$")
 # Exit code 2 makes Claude Code block the message, also when the router is missing or broken.
 PROMPT_HOOK = (f"{shlex.quote(str(HOME / '.local/bin/agent-router'))} hook || {{ echo 'Ithaca could not start, so this message "
-               "was not sent to any model. Repair Ithaca, or turn it off with: python install.py --off' >&2; exit 2; }")
+               "was not sent to any model. Repair Ithaca, or turn it off with: ithaca --off' >&2; exit 2; }")
 LONG_BYTES = 30_000
 AJAX_BYTES = 40_000
 
@@ -212,7 +212,7 @@ def on_prompt(event):
     if state.get("private"):
         save(paths, state)  # Under both names, before anything can fail.
         try:
-            answer = ask_ajax(PRIVATE.sub("", text, count=1).strip() or text, state, "--no-web")
+            answer = ask_ajax(PRIVATE.sub("", text, count=1).strip() or text, state, "--private")
         except Unavailable as error:
             return block(f"Ajax could not answer: {error}\n\nNothing was sent to another model. "
                          f"Send the message again, or start a new chat for Claude.\n\n_{PRIVATE_FOOTER}._")
@@ -739,7 +739,7 @@ class Acp:
 
     def ask(self, session, text, state):
         """Like ask_ajax(), but it shows each step while Ajax works."""
-        command = ["ajax", "--conversation", *(["--no-web"] if state.get("private") or state.get("offline") else []),
+        command = ["ajax", "--conversation", *(["--private"] if state.get("private") else ["--no-web"] if state.get("offline") else []),
                    *(["--chat", state["chat"]] if state.get("chat") else []), "-"]
         try:
             process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

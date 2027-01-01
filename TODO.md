@@ -4,26 +4,32 @@ Status: Beta. The repository stays private until every item under "Security" is 
 
 ## 1. Security (blocks going public)
 
-Found in the first pass on 1 January 2027, not fixed yet:
+Found in the first pass on 1 January 2027. All fixed, each with a test:
 
-- [ ] A private question is passed to `ajax` as a command line argument, so other local users can read it in the process list. Pass it through stdin.
-- [ ] The prompt hook lets a message through when the router itself cannot start (missing file, no Python). A private message would then reach Claude. Make that case block, for `UserPromptSubmit` only.
-- [ ] `on_read` puts a file name between single quotes in a suggested shell command. A name with a quote in it breaks out. Use `shlex.quote`.
-- [ ] Codex runs with a read-only sandbox, which can still read files outside the project. A diff with planted instructions could make it read secrets and send them to OpenAI. Limit what it can read, or drop it.
-- [ ] `.env*` is only looked for in the top folder of a project before Codex is chosen.
-- [ ] `pending_diff` writes untracked files, secrets included, as objects into the real `.git`. Use a temporary object folder.
+- [x] A private question was passed to `ajax` as an argument, so the process list showed it. It now goes through stdin.
+- [x] The prompt hook let a message through when the router could not start. It now blocks when the router is missing, broken or killed.
+- [x] `on_read` put a file name between single quotes in a suggested command. It now uses `shlex.quote`.
+- [x] Codex could read files outside the project. It now gets the diff as text in an empty folder, without a shell or file tools.
+- [x] `.env*` was only looked for in the top folder. Nothing but the diff of code files is sent now, and a diff with a key in it is held back.
+- [x] `pending_diff` wrote untracked files into the real `.git`. It now uses a temporary object folder.
 
-Three separate checks, each with its result written down here:
+Found later, also fixed with a test:
 
-- [ ] Check 1, code: go through every place where text from a user, file, web page or model reaches a command, a file path, a log or another model.
-- [ ] Check 2, attack it: planted instructions in a web page, a file, a diff and a file name; a private chat with Ajax stopped, Odysseus stopped, the hook killed and the disk state broken. Prove with stand-in models that nothing left the PC.
+- [x] Odysseus's own settings could carry a private chat away: a remote address, a cloud model as the default, memory and summaries made by another model, a proxy from the environment. `ajax --private` refuses or switches off each of these.
+- [x] A page or file could plant a "memory" in Odysseus that returns in later chats. Nothing from `ajax` is remembered now.
+- [x] A private chat in T3 could be continued with Codex, Copilot or Antigravity. Each has a stand-in that refuses it.
+
+Three separate checks:
+
+- [x] Check 1, code: every place in `agent-router` and `ajax` where text from a user, file, page or model reaches a command, a path, a log or another model was read. It gave the three later findings above.
+- [x] Check 2, attack. With stand-ins that write down all they get, a private message in nine situations: Odysseus stopped, Odysseus on another PC, `ajax` missing, its settings broken, the router missing, the hook killed in two ways, the state folder read-only or replaced by a file. All nine blocked, nothing reached another model. Live: a file with orders to open a web address, search and run a command (Ajax did none of it), and a diff with orders to read a file and write another (Codex did neither, and still found both real bugs).
 - [ ] Check 3, independent: a reviewer that did not write the code, on the final commit.
 
 Also:
 
-- [ ] Scan all files and the whole git history for keys, tokens, email addresses and personal paths.
-- [ ] Odysseus and the model server listen on 127.0.0.1 only, need a token, and the token has only the `chat` scope. Let the installer verify it.
-- [ ] Write `SECURITY.md`: what is protected, what is not, and how to report a problem.
+- [x] All files and the whole history scanned for keys, tokens, addresses and personal paths: none. The only address is GitHub's no-reply address of the author.
+- [x] Everything listens on 127.0.0.1 and needs a login or key. The token gets 403 for email, memory, calendar, documents, tasks and settings. `ithaca --status` checks this.
+- [x] `SECURITY.md`: what is protected, what is not, and how to report a problem.
 
 ## 2. Full integration of T3 Code and Odysseus
 

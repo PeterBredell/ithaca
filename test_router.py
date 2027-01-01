@@ -79,11 +79,11 @@ class RouterTest(unittest.TestCase):
             answer = self.say(text, f"s{number}")
             self.assertEqual(answer["decision"], "block", text)
             self.assertIn("ANSWER", answer["reason"])
-        self.assertIn("--no-web", self.got("ajax"))
+        self.assertIn("--private", self.got("ajax"))
         # Follow-ups without the mark stay private too, also orders and claude:.
         for text in ("fix my code in app.py", "claude: what do you think?", "/review", "<x>"):
             self.assertEqual(self.say(text, "s0")["decision"], "block", text)
-        self.assertEqual(self.got("ajax").count("--no-web"), 8)
+        self.assertEqual(self.got("ajax").count("--private"), 8)
 
     def test_the_process_list_never_shows_a_question(self):
         self.say("private: I owe 300 euro")
@@ -294,7 +294,7 @@ class RouterTest(unittest.TestCase):
     def test_ajax_as_a_model_keeps_private_chats_off_the_web(self):
         got = self.acp("private: I owe 300 euro", "and now?")
         self.assertIn("Private chat", got[-2]["params"]["update"]["content"]["text"])
-        self.assertEqual(self.got("ajax.args").count("--no-web"), 2)
+        self.assertEqual(self.got("ajax.args").count("--private"), 2)
         self.env["T3CODE_THREAD_ID"] = "a"
         self.assertEqual(self.say("Fix it", "other")["decision"], "block")  # And Claude cannot take it over.
 
