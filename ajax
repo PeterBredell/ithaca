@@ -2,6 +2,8 @@
 """Hand an errand to Ajax in Odysseus and print only the short answer."""
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import signal
@@ -30,11 +32,12 @@ DENIED_TOOLS = [
 OPEN_TOOLS = ["web_fetch", "pdf_extract"]
 WEB_TOOLS = ["web_search", "youtube_tool", "get_weather", *OPEN_TOOLS]
 
-RULES = (
-    "Answer in at most 150 words, in plain text. Start with the answer. "
+SOURCES = (
     "Give the source URL for each fact you took from the web. "
     "If you could not find or check something, say so and do not guess."
 )
+RULES = f"Answer in at most 150 words, in plain text. Start with the answer. {SOURCES}"
+CHAT_RULES = f"Start with the answer. Keep it as short as the question allows. {SOURCES}"
 # The prompt-injection guard of Odysseus blocks OPEN_TOOLS once a page has been
 # read, and a blocked step ends the turn. Search returns page text, so it is enough.
 LINK_RULE = " Open the links in this task first, all in one web_fetch call. Do not use web_search."
@@ -58,15 +61,36 @@ def load_config():
     return url.rstrip("/"), token
 
 
-def call(url, token, path, form=None, timeout=60):
+def call(url, token, path, form=None, timeout=60, method=None):
     data = urllib.parse.urlencode(form).encode() if form is not None else None
-    request = urllib.request.Request(url + path, data, {"Authorization": f"Bearer {token}"})
+    request = urllib.request.Request(url + path, data, {"Authorization": f"Bearer {token}"}, method=method)
     try:
         return urllib.request.urlopen(request, timeout=timeout)
     except urllib.error.HTTPError as error:
         raise AjaxError(f"Odysseus refused {path} ({error.code}): {error.read(500).decode(errors='replace')}")
     except OSError as error:
         raise AjaxError(f"cannot reach Odysseus at {url}: {error}")
+
+
+@contextlib.contextmanager
+def turn(seconds, log):
+    """One question at a time: the model server would silently queue a second one."""
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or CONFIG.parent)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "ajax.lock", "w") as lock:
+        deadline, told = time.monotonic() + seconds, False
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise AjaxError("busy with another question")
+                if not told:
+                    log("waiting for another question to finish")
+                told = True
+                time.sleep(0.5)
+        yield
 
 
 def read_stream(lines, log):
@@ -134,6 +158,9 @@ def main():
     parser.add_argument("--web", action="store_true", help="allow the web together with --file")
     parser.add_argument("--no-web", action="store_true", help="never use the web")
     parser.add_argument("--chat", metavar="ID", help="continue this Odysseus chat")
+    parser.add_argument("--conversation", action="store_true", help="no word limit")
+    parser.add_argument("--rename", action="store_true", help="the task is the new name of --chat; ask nothing")
+    parser.add_argument("--wait", type=float, default=MAX_SECONDS, metavar="SECONDS", help="how long to wait while Ajax is busy")
     parser.add_argument("-q", "--quiet", action="store_true", help="do not show the steps on stderr")
     args = parser.parse_args()
 
@@ -145,6 +172,10 @@ def main():
         if "-" in args.file:
             raise AjaxError("stdin can hold the task or a file, not both")
         args.task = sys.stdin.read().strip()
+    if args.rename:
+        url, token = load_config()
+        with call(url, token, f"/api/session/{urllib.parse.quote(args.chat, safe='')}", {"name": args.task[:120]}, method="PATCH"):
+            return
     message = args.task
     for name in args.file:
         text = sys.stdin.read() if name == "-" else Path(name).read_text(errors="replace")
@@ -156,26 +187,27 @@ def main():
     # Odysseus opens every link in a message itself, whatever the web setting says,
     # and that trips the guard before Ajax has started.
     message = message.replace("://", "[:]//")
-    message += f"\n\n{RULES}" + (LINK_RULE if open_links else "")
+    message += f"\n\n{CHAT_RULES if args.conversation else RULES}" + (LINK_RULE if open_links else "")
     if len(message) > MAX_CHARS:
         raise AjaxError(f"the task is {len(message)} characters; Odysseus takes {MAX_CHARS}. Split the file")
 
     denied = DENIED_TOOLS + (WEB_TOOLS if not web else [] if open_links else OPEN_TOOLS)
 
     url, token = load_config()
-    session = args.chat or new_chat(url, token, args.task)
-    log(f"chat {url}/#{session}")
-    try:
-        with call(url, token, "/api/chat_stream", {
-            "session": session, "message": message, "mode": "agent",
-            "allow_web_search": str(web).lower(), "allow_bash": "false",
-            "disabled_tools": json.dumps(denied),
-        }, timeout=MAX_SECONDS) as stream:
-            answer, sources = read_stream(stream, log)
-    except BaseException:
-        # Odysseus keeps working after a disconnect, which would block the next errand.
-        call(url, token, f"/api/chat/stop/{session}", {}).close()
-        raise
+    with turn(args.wait, log):
+        session = args.chat or new_chat(url, token, args.task)
+        log(f"chat {url}/#{session}")
+        try:
+            with call(url, token, "/api/chat_stream", {
+                "session": session, "message": message, "mode": "agent",
+                "allow_web_search": str(web).lower(), "allow_bash": "false",
+                "disabled_tools": json.dumps(denied),
+            }, timeout=MAX_SECONDS) as stream:
+                answer, sources = read_stream(stream, log)
+        except BaseException:
+            # Odysseus keeps working after a disconnect, which would block the next errand.
+            call(url, token, f"/api/chat/stop/{session}", {}).close()
+            raise
     answer = answer.replace("[:]//", "://")
     print(answer)
     missing = [source for source in sources if source not in answer][:5]

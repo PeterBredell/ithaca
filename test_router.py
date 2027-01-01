@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -126,6 +127,199 @@ class RouterTest(unittest.TestCase):
     def test_the_word_private_alone_is_not_a_mark(self):
         for text in ("Private repos need a token, add one", "private-repo sync is broken"):
             self.assertIsNone(self.say(text, text))
+
+    # --- a chat that moves between models
+
+    HISTORY = ("Context handoff (full_thread):\nFrom thread old-1, runs 1-2.\n\n"
+               "[Historical user; user_message; thread=old-1; run=1]\n{}\n\n"
+               "[Historical assistant; assistant_message; thread=old-1; run=1]\nsure\n\nUser message:\n{}")
+
+    def test_private_history_stays_here(self):
+        for number, text in enumerate((self.HISTORY.format("private: I owe 300 euro", "What now?"),
+                                       self.HISTORY.format("hello", "private: I owe 300 euro"),
+                                       self.HISTORY.format("x\n_Private chat: answered on this PC by Ajax. Every", "What now?"))):
+            self.assertEqual(self.say(text, f"s{number}")["decision"], "block")
+        self.assertNotIn("Historical", self.got("ajax"))
+
+    def test_a_copy_of_a_private_thread_is_private(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: I owe 300 euro")
+        self.env["T3CODE_THREAD_ID"] = "new-1"
+        self.assertEqual(self.say(self.HISTORY.format("left out", "What now?"), "t")["decision"], "block")
+        self.assertIn("private chat", self.tool("mcp__t3-code__t3_thread_read", threadId="old-1"))
+        self.assertIsNone(self.tool("mcp__t3-code__t3_thread_read", threadId="other"))
+
+    def test_private_in_t3_is_private_outside_it(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: I owe 300 euro")
+        del self.env["T3CODE_THREAD_ID"]
+        self.assertEqual(self.say("and now?")["decision"], "block")
+
+    def test_picking_claude_in_an_ajax_chat_means_claude(self):
+        self.assertIsNone(self.say(self.HISTORY.format("hello", "What is the capital of France?")))
+
+    def t3_database(self, title="Trip", attachments=()):
+        path = self.root / ".t3/userdata/statev2.sqlite"
+        path.parent.mkdir(parents=True)
+        database = sqlite3.connect(path)
+        database.execute("create table orchestration_v2_projection_threads (thread_id, title)")
+        database.execute("create table orchestration_v2_projection_messages (thread_id, role, created_at, payload_json)")
+        database.execute("insert into orchestration_v2_projection_threads values ('t', ?)", (title,))
+        database.execute("insert into orchestration_v2_projection_messages values ('t', 'user', '1', ?)",
+                         (json.dumps({"attachments": list(attachments)}),))
+        database.commit()
+        database.close()
+        self.env["T3CODE_THREAD_ID"] = "t"
+
+    def test_odysseus_gets_the_name_from_t3(self):
+        self.t3_database("Trip to Rome")
+        self.say("What is the capital of France?")
+        self.say("and of Spain")
+        self.assertEqual(self.got("ajax").count("--rename"), 1)  # Only when it changed.
+        self.assertIn("T3: Trip to Rome", self.got("ajax"))
+        self.assertNotIn("Rome", self.got("ajax.args"))
+
+    def test_a_question_with_a_picture_goes_to_claude(self):
+        self.t3_database(attachments=[{"id": "a"}])
+        self.assertIsNone(self.say("What is in the picture here?"))
+        self.assertIsNone(self.say("What is the capital of France?", "u"))
+        self.assertIn("did not see", self.say("private: what is this?", "v")["reason"])
+
+    # --- stand-in for the other models
+
+    def through(self, name, sent, *, framed=False):
+        """What the model got, and what T3 got back."""
+        folder = self.root / "links"
+        folder.mkdir(exist_ok=True)
+        link = folder / name
+        if not link.exists():
+            link.symlink_to(ROUTER)
+        self.fake(name, 'cat "$CALLS/reply" 2>/dev/null')
+        (self.root / name).unlink(missing_ok=True)
+        def pack(message):
+            body = json.dumps(message).encode()
+            return b"Content-Length: %d\r\n\r\n%s" % (len(body), body) if framed else body + b"\n"
+        mode = {"codex": "app-server", "copilot": "--stdio", "agy": "acp"}[name]
+        result = subprocess.run([sys.executable, link, mode], input=b"".join(map(pack, sent)), capture_output=True, env=self.env, timeout=20)
+        return self.got(name), result.stdout.decode()
+
+    def test_every_model_refuses_a_private_chat(self):
+        text = "private: I owe 300 euro"
+        for name, method, params in (
+            ("codex", "turn/start", lambda text, chat: {"threadId": chat, "input": [{"type": "text", "text": text}]}),
+            ("copilot", "session.send", lambda text, chat: {"sessionId": chat, "prompt": text}),
+            ("agy", "session/prompt", lambda text, chat: {"sessionId": chat, "prompt": [{"type": "text", "text": text}]})):
+            def ask(number, text, chat):
+                return {"jsonrpc": "2.0", "id": number, "method": method, "params": params(text, chat)}
+            wrapped = f"<t3_code_instructions>\nx\n</t3_code_instructions>\n\n<user_request>\n{text}\n</user_request>"
+            sent = [ask(1, "hello é", "a"), ask(2, text, "b"), ask(3, "and now?", "b"), ask(4, self.HISTORY.format(text, "go"), "c"),
+                    ask(5, wrapped, "d"), ask(6, "fine", "a")]
+            model, t3 = self.through(name, sent, framed=name == "copilot")
+            self.assertNotIn("300 euro", model, name)
+            self.assertNotIn("and now", model, name)
+            self.assertIn("fine", model, name)
+            self.assertEqual(t3.count("is private"), 4, name)
+            self.assertNotIn('"id": 1,', t3)
+
+    def test_codex_history_in_pieces_is_refused(self):
+        item = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": self.HISTORY.format("private: x y", "go")}]}
+        model, t3 = self.through("codex", [{"id": 1, "method": "thread/inject_items", "params": {"threadId": "a", "items": [item]}},
+                                           {"id": 2, "method": "turn/start", "params": {"threadId": "a", "input": []}}])
+        self.assertNotIn("inject", model)
+        self.assertEqual(t3.count("is private"), 2)
+
+    def test_what_a_tool_read_is_not_a_private_mark(self):
+        header = "private:\n  int x;"
+        sent = [{"id": 1, "result": {"content": header}}, {"id": 2, "method": "session.tools.handlePendingToolCall", "params": {"result": header}}]
+        model, t3 = self.through("copilot", sent, framed=True)
+        self.assertEqual(model.count("int x"), 2)
+        self.assertEqual(t3, "")
+
+    def test_a_chat_from_ajax_or_claude_is_private_for_the_others_too(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: I owe 300 euro")
+        model, t3 = self.through("agy", [{"id": 1, "method": "session/prompt", "params": {"sessionId": "z", "prompt": []}}])
+        self.assertIn("is private", t3)
+        next((self.root / "state").glob("*.json")).write_text("{")
+        model, t3 = self.through("agy", [{"id": 1, "method": "session/prompt", "params": {"sessionId": "z", "prompt": []}}])
+        self.assertIn("is private", t3)  # Broken state blocks.
+        self.assertNotIn("prompt", model)
+
+    def test_the_guard_passes_answers(self):
+        body = '{"id":1,"result":"é"}'
+        (self.root / "reply").write_text(f"Content-Length: {len(body.encode())}\r\n\r\n{body}")
+        self.assertTrue(self.through("copilot", [], framed=True)[1].endswith(body))
+        (self.root / "reply").write_text(body + "\n")
+        self.assertEqual(self.through("codex", [])[1], body + "\n")
+
+    # --- Ajax as a model in T3
+
+    def acp(self, *texts, session="a"):
+        sent = [{"id": 0, "method": "initialize", "params": {}}, {"id": 1, "method": "session/load", "params": {"sessionId": session}}]
+        process = subprocess.Popen([sys.executable, ROUTER, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env)
+        for message in sent:
+            process.stdin.write(json.dumps(message) + "\n")
+        process.stdin.flush()
+        got = [json.loads(process.stdout.readline()) for _ in sent]
+        self.assertEqual(self.got("ajax") if len(texts) == 0 else "", "")
+        for number, text in enumerate(texts, 2):
+            process.stdin.write(json.dumps({"id": number, "method": "session/prompt", "params": {
+                "sessionId": session, "prompt": [{"type": "text", "text": text}]}}) + "\n")
+            process.stdin.flush()
+            while True:
+                got.append(json.loads(process.stdout.readline()))
+                if got[-1].get("id") == number:
+                    break
+        process.stdin.close()
+        process.stdout.close()
+        self.assertEqual(process.wait(10), 0)
+        return got
+
+    def test_looking_for_models_asks_ajax_nothing(self):
+        got = self.acp()
+        self.assertEqual(got[1]["result"]["models"]["currentModelId"], "ajax")
+        self.assertEqual(self.got("ajax"), "")
+
+    def test_ajax_as_a_model(self):
+        self.fake("ajax", "echo 'ajax: chat http://x/#c1' >&2; echo 'ajax: web_search: rome' >&2; echo ANSWER")
+        got = self.acp("<user_request>\nFix a poem\n</user_request>", "and now?")
+        updates = [line["params"]["update"] for line in got if "params" in line]
+        self.assertEqual([part["sessionUpdate"] for part in updates], ["tool_call", "tool_call_update", "agent_message_chunk"] * 2)
+        self.assertEqual(updates[0]["title"], "web_search: rome")
+        self.assertIn("http://x/#c1", updates[2]["content"]["text"])
+        self.assertEqual(got[-1]["result"]["stopReason"], "end_turn")
+        self.assertIn("--chat\nc1", self.got("ajax.args"))
+        self.assertNotIn("user_request", self.got("ajax"))
+
+    def test_ajax_as_a_model_keeps_private_chats_off_the_web(self):
+        got = self.acp("private: I owe 300 euro", "and now?")
+        self.assertIn("Private chat", got[-2]["params"]["update"]["content"]["text"])
+        self.assertEqual(self.got("ajax.args").count("--no-web"), 2)
+        self.env["T3CODE_THREAD_ID"] = "a"
+        self.assertEqual(self.say("Fix it", "other")["decision"], "block")  # And Claude cannot take it over.
+
+    def test_work_from_another_model_stays_off_the_web(self):
+        self.acp(self.HISTORY.format("my secret plan", "What now?"), "and now?")
+        self.assertEqual(self.got("ajax.args").count("--no-web"), 2)
+        self.assertIn("my secret plan", self.got("ajax"))
+
+    def test_ajax_as_a_model_says_when_it_fails(self):
+        self.fake("ajax", "echo 'ajax: cannot reach Odysseus' >&2; exit 1")
+        self.assertIn("cannot reach Odysseus", self.acp("hello")[-2]["params"]["update"]["content"]["text"])
+
+    def test_ajax_as_a_model_can_be_stopped(self):
+        self.fake("ajax", "echo 'ajax: chat http://x/#c1' >&2; echo 'ajax: step' >&2; exec sleep 30")
+        process = subprocess.Popen([sys.executable, ROUTER, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait, 10)
+        self.addCleanup(process.stdin.close)
+        process.stdin.write('{"id":1,"method":"session/prompt","params":{"sessionId":"a","prompt":[{"type":"text","text":"hi"}]}}\n')
+        process.stdin.flush()
+        self.assertIn("step", process.stdout.readline())
+        process.stdin.write('{"method":"session/cancel","params":{"sessionId":"a"}}\n')
+        process.stdin.flush()
+        self.assertIn("tool_call_update", process.stdout.readline())
+        self.assertIn('"cancelled"', process.stdout.readline())
 
     # --- questions
 

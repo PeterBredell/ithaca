@@ -1,5 +1,6 @@
 """Run with: python -m unittest"""
 
+import fcntl
 import json
 import os
 import subprocess
@@ -36,6 +37,9 @@ class FakeOdysseus(BaseHTTPRequestHandler):
         self.forms[self.path] = dict(urllib.parse.parse_qsl(body))
         self.reply(json.dumps({"id": "s1"}) if self.path == "/api/session" else self.stream)
 
+    def do_PATCH(self):
+        self.do_POST()
+
     def log_message(self, *args):
         pass
 
@@ -47,10 +51,14 @@ class AjaxTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         FakeOdysseus.forms = {}
+        runtime = tempfile.TemporaryDirectory()
+        self.addCleanup(runtime.cleanup)
+        self.lock = Path(runtime.name) / "ajax.lock"
 
     def run_ajax(self, stream, *args, stdin=""):
         FakeOdysseus.stream = stream
-        env = {**os.environ, "AJAX_URL": f"http://127.0.0.1:{self.server.server_port}", "AJAX_TOKEN": "ody_x"}
+        env = {**os.environ, "AJAX_URL": f"http://127.0.0.1:{self.server.server_port}", "AJAX_TOKEN": "ody_x",
+               "XDG_RUNTIME_DIR": str(self.lock.parent)}
         return subprocess.run([sys.executable, AJAX, *args], input=stdin, env=env,
                               capture_output=True, text=True, timeout=20)
 
@@ -136,6 +144,20 @@ class AjaxTest(unittest.TestCase):
         result = self.run_ajax(DONE, "x", "-f", "-", stdin="y" * 50_000)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(FakeOdysseus.forms, {})
+
+    def test_a_second_question_waits_or_says_that_ajax_is_busy(self):
+        with open(self.lock, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = self.run_ajax(event(delta="ok") + DONE, "--wait", "0.6", "x")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("busy", result.stderr)
+            self.assertEqual(FakeOdysseus.forms, {})
+            threading.Timer(1, fcntl.flock, (lock, fcntl.LOCK_UN)).start()
+            self.assertEqual(self.run_ajax(event(delta="ok") + DONE, "x").stdout, "ok\n")
+
+    def test_a_new_name_for_a_chat_asks_nothing(self):
+        self.assertEqual(self.run_ajax(DONE, "--rename", "--chat", "s/7", "-", stdin="T3: plans").returncode, 0)
+        self.assertEqual(FakeOdysseus.forms, {"/api/session/s%2F7": {"name": "T3: plans"}})
 
 
 if __name__ == "__main__":
