@@ -43,10 +43,10 @@ Also:
 
 ## 3. Setup
 
-- [ ] One `install` command: checks, model download with checksum, service, Odysseus, token, hooks, T3 settings. Backs up what it changes.
-- [ ] `--off` and uninstall that restore everything, and a `status` command that says what is wrong.
-- [ ] No fixed choices of the author's PC (`Vulkan1`, llama.cpp path, 8 GB).
-- [ ] Test on a clean account.
+- [x] One `install` command: `python install.py` does the checks, the model with its checksum, the service, Odysseus, a token that can only chat, the hooks and the T3 settings. It first copies what it changes to `~/.local/state/ithaca/backup`.
+- [x] `ithaca --off`, `--uninstall` and `--status`. Uninstall leaves the model, Odysseus and the settings copies, and names them. An unknown option is refused, and `--help` only shows help.
+- [x] No fixed choices of the author's PC: it asks llama.cpp for the graphics cards and takes the real one with the most memory, or the processor when there is less than 7.5 GB. `--device` overrules it.
+- [x] Tested on a clean account in an empty Linux container: install twice, a private question, the hook, status, uninstall. This found that a fresh Odysseus had no default model for the token, now fixed. The model server and `systemctl` were stand-ins there. The real model part was tested in an empty home folder on a real PC.
 - [ ] Point `agent-setup` and `ajax-handoff` here, so the code exists once.
 
 ## 4. Prove it

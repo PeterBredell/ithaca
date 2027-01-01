@@ -143,6 +143,33 @@ class InstallTest(unittest.TestCase):
             self.run_quietly(self.install.fetch, url, target, "0" * 64)
         self.assertEqual(list(self.home.glob("model*")), [])
 
+    def test_the_token_finds_ajax_as_the_model_of_its_user(self):
+        seen = {}
+
+        class Odysseus(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen[f"{self.command} {self.path}"] = self.rfile.read(int(self.headers["Content-Length"])).decode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"id": "e1", "token": "t1"}')
+
+            do_PUT = do_PATCH = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Odysseus)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.install.write(self.install.KEY, "key")
+        with mock.patch.dict(os.environ, AJAX_URL=f"http://127.0.0.1:{server.server_port}"):
+            self.run_quietly(self.install.token, ("admin", "password"))
+        self.assertEqual(json.loads(seen["PATCH /api/prefs"])["values"], {"default_endpoint_id": "e1", "default_model": "ajax-9b"})
+        self.assertIn("scopes=chat", seen["POST /api/tokens"])
+        self.assertIn("POST /api/auth/logout", seen)
+        self.assertEqual(json.loads(self.install.CONFIG.read_text())["token"], "t1")
+
     def test_secrets_are_never_readable_for_others(self):
         self.install.write(self.home / "key", "x", 0o600)
         self.assertEqual((self.home / "key").stat().st_mode & 0o777, 0o600)

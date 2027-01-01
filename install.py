@@ -379,7 +379,7 @@ def odysseus():
     if subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
         stop("Odysseus needs Docker with the compose plugin")
     say("Odysseus: downloading and starting, this takes some minutes ...")
-    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", f"v{ODYSSEUS_VERSION}",
+    subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", f"v{ODYSSEUS_VERSION}",
                     "https://github.com/odysseus-dev/odysseus", ODYSSEUS], check=True)
     password = secrets.token_urlsafe(18)
     # The host network lets Odysseus reach the model server, which listens on this PC only.
@@ -417,7 +417,11 @@ def token(login):
     if KEY.exists():
         endpoint = post("/api/model-endpoints", {"name": "Ajax", "base_url": MODEL_URL + "/v1", "api_key": KEY.read_text().strip(),
                                                  "container_local": "true", "pinned_models": "ajax-9b"}, form=True)
-        post("/api/auth/settings", {"default_endpoint_id": endpoint["id"], "default_model": "ajax-9b"})
+        default = {"default_endpoint_id": endpoint["id"], "default_model": "ajax-9b"}
+        post("/api/auth/settings", default)
+        # A token gets the personal default of its user, never the general one.
+        post("/api/prefs", {"values": default}, method="PATCH")
+        say("New chats in Odysseus now start with Ajax. You can choose another model in each chat")
         # Without the key it cannot ask the server, and would send more than fits.
         post("/api/model-customizations", {"endpoint_id": endpoint["id"], "model": "ajax-9b", "settings": {"num_ctx": CONTEXT}}, method="PUT")
     made = post("/api/tokens", {"name": "Ithaca", "scopes": "chat"}, form=True)
@@ -457,6 +461,9 @@ def problems():
     elif answers(url + "/api/default-chat", bearer) != 200:
         yield f"Odysseus refuses the token in {CONFIG}. Delete that file and run `ithaca` again"
     else:
+        with urllib.request.urlopen(urllib.request.Request(url + "/api/default-chat", headers=bearer), timeout=10) as response:
+            if not json.load(response).get("model"):
+                yield "Odysseus has no default model. Choose Ajax in Odysseus, under Settings"
         for what in ("emails", "memory", "calendar/events", "documents", "todos", "cookbook/tasks"):
             if answers(f"{url}/api/codex/{what}", bearer) not in (401, 403, 404):
                 yield f"the token can also read {what}. Make a new one in Odysseus with only the scope `chat`"
