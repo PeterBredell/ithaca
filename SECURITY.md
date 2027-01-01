@@ -7,9 +7,19 @@ Ithaca is a Beta by one person. Please report a problem privately: on GitHub, op
 A chat is private when a message starts with `private:`. From then on:
 
 - Every message goes to Ajax on this PC. The web is off.
-- Claude, Codex, Copilot and Antigravity refuse the chat in T3 Code, also when you switch the model halfway, copy the thread, or open it in Claude Code outside T3.
+- Claude, Codex, Copilot and Antigravity refuse the chat in T3 Code, unless you choose otherwise for one message (see below), also when you switch the model halfway, copy the thread, or open it in Claude Code outside T3.
 - If anything fails (Ajax or Odysseus is down, the hook is killed, its files are broken), the message is blocked. It is never passed on.
 - `ajax --private` refuses when Odysseus is on another computer, when the chat's model is, or when the chat is so long that Odysseus would summarise it with a model of its own choice. It switches off Odysseus's learning for that chat.
+
+## Sending one message on purpose
+
+In a private chat, a message that starts with the name of the model you picked in T3 goes to that model: `claude: ...`, `codex: ...`, `copilot: ...` or `gemini: ...`. Two things must agree, the model you picked and the name you typed, so neither alone sends anything.
+
+- Only that message goes, with the pictures in it. `claude with chat: ...` adds the last 10 questions and answers of Ajax.
+- The name must be the very first thing in the message, with a colon. "Claude, the man I work with" sends nothing. Be careful when you paste a text that starts with such a name.
+- A message from another agent, or one with the earlier chat in front of it, never counts.
+- The chat stays private. The next message without a name stays on this PC, and Ithaca's own helpers stay off in that chat.
+- What you sent is then with that company, like any other message. Claude is told not to read the rest of the chat, but that is an instruction, not a lock: a model with a shell can read your files.
 
 ## What it does not promise
 
@@ -20,7 +30,7 @@ A chat is private when a message starts with `private:`. From then on:
 - **Typing in Odysseus itself.** There its own settings apply: the model you choose, webhooks, memory.
 - **Fallback models in Odysseus.** They are off by default. If you switch them on and the local model fails, Odysseus may ask a cloud model. Ithaca sees that only afterwards, and then says so instead of giving the answer.
 - **Your PC.** Chats stay readable in T3, Claude Code and Odysseus for anyone who can read your files. They are not encrypted.
-- Pictures in a private chat are not read, and not sent.
+- Ajax does not read pictures in a private chat. They are only sent with a message that you send on purpose.
 
 Everything that is not private can leave this PC: long texts go to Gemini, diffs to GitHub Copilot or OpenAI Codex, web searches to search engines. Text with something that looks like a key or password is held back, but names, addresses and other personal data are not recognised.
 

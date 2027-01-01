@@ -54,7 +54,7 @@ Also:
 - [x] No fixed choices of the author's PC: it asks llama.cpp for the graphics cards and takes the real one with the most memory, or the processor when there is less than 7.5 GB. `--device` overrules it.
 - [x] Tested on a clean account in an empty Linux container: install twice, a private question, the hook, status, uninstall. This found that a fresh Odysseus had no default model for the token, now fixed. The model server and `systemctl` were stand-ins there. The real model part was tested in an empty home folder on a real PC.
 - [x] `agent-setup` uses this installer.
-- [ ] Point `ajax-handoff` here, so the code exists once. That repository is public, so the owner decides.
+- [x] Point `ajax-handoff` here, so the code exists once. Its README leads to this repository, and it is archived.
 
 ## 4. Prove it
 
@@ -68,9 +68,10 @@ Also:
 - [x] Promotional video with real screens and no private data: `docs/ithaca-beta.mp4`, 38 seconds, no sound. The waits are cut, and the video says so.
 - [x] A guide for daily use: `GUIDE.md`.
 - [x] Make the repository public, tag `v0.1.0-beta`.
+- [x] Private chats: one message to another model, by an explicit choice. Checked with the real Claude Code and a server that writes down all it gets: of a private chat with four other messages, none of their text was in the requests. Codex, Copilot and Antigravity: only with stand-ins, in the form T3 Code uses.
 - [x] Tweet text with the video and the link. Posting is up to the owner.
 
 ## Decisions
 
 - When Claude declines something, the user hears what and why, and is asked whether to continue. There is no automatic pass to another model.
-- A private chat is marked by the user and stays on this PC. If something fails, it blocks.
+- A private chat is marked by the user and stays on this PC. If something fails, it blocks. One message can go to another model when the user picks that model and starts the message with its name.

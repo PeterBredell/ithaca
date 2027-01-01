@@ -11,9 +11,11 @@ You keep working in T3 Code as before. Ithaca decides who answers, and every ans
 | `ajax: ...` | Ajax, whatever the question is | Only its web search |
 | `claude: ...` | Claude, whatever the question is | Yes |
 | `private: ...` | Ajax, for the whole chat | No, and the web is off |
+| `claude: ...` in a private chat | Claude, for this one message | Only this message |
+| `claude with chat: ...` in a private chat | Claude, for this one message | This message and the last 10 answers of Ajax, with your questions |
 | A question with a picture | Claude | Yes. With `ajax:` or in a private chat the picture is not read |
 
-A comma works too (`private, ...`), and so does a dictated "private colon".
+A comma works too (`private, ...`), and so does a dictated "private colon". Only the names that send something out of a private chat need a real colon, typed or dictated.
 
 ## When is a question plain?
 
@@ -33,8 +35,17 @@ Not happy with an answer of Ajax? Type `claude: check this`. Claude gets the que
 
 1. Start a **new** chat and begin the first message with `private:`. What you sent before the mark is gone already.
 2. Go on without the mark. The whole chat stays private.
-3. It cannot move to another model. If you pick Codex, Copilot, Antigravity or Claude there, you get the reason instead of an answer, and nothing is sent.
-4. To go on with Claude, start a new chat and type only what Claude may know.
+3. Picking another model is not enough. Without its name in front of your message you get the reason instead of an answer, and nothing is sent.
+
+### Ask another model in a private chat
+
+Pick the model in T3 and start the message with its name: `claude:`, `codex:`, `copilot:` or `gemini:` (for Antigravity).
+
+- Only that message goes, with the pictures you add to it. The model does not get what you said before, so write down what it needs to know.
+- `claude with chat: ...` also sends the last 10 questions that Ajax answered, with the answers. This works for the other names too.
+- The model remembers what you sent it, and it can use its tools for that message.
+- The next message without a name stays on this PC again.
+- After a switch T3 can put the whole chat in front of your first message. Ithaca then sends nothing and asks you to send the message once more.
 
 If Ajax is down, a private message is blocked. It is never passed on. Read [SECURITY.md](SECURITY.md) for what is not covered.
 

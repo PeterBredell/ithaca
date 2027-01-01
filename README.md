@@ -5,7 +5,7 @@ One workflow for [T3 Code](https://github.com/pingdotgg/t3code) and [Odysseus](h
 [![Demo: a plain question and a private chat in T3 Code are answered by the local model](docs/demo.gif)](docs/ithaca-beta.mp4)
 
 - **Ask in T3, answered on your PC.** A plain question in a new chat goes to Ajax. If Ajax fails, Claude takes over and says so.
-- **`private:` keeps a chat on your PC.** Start a message with it, and every later message in that chat is answered by Ajax or blocked. Claude, Codex, Copilot and Antigravity refuse that chat.
+- **`private:` keeps a chat on your PC.** Start a message with it, and every later message in that chat is answered by Ajax or blocked. Claude, Codex, Copilot and Antigravity refuse that chat, unless you start one message with their name: `claude: ...` sends that message and nothing else.
 - **Ajax is a model in T3.** Pick it like any other, watch its steps, and open the same chat in Odysseus.
 - **Cheap helpers for Claude.** Long files are read by Ajax or Gemini, and every quote is checked against the file. A larger diff gets a second look from Copilot or Codex before the commit.
 

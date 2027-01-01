@@ -82,7 +82,7 @@ class RouterTest(unittest.TestCase):
             self.assertIn("ANSWER", answer["reason"])
         self.assertIn("--private", self.got("ajax"))
         # Follow-ups without the mark stay private too, also orders and claude:.
-        for text in ("fix my code in app.py", "claude: what do you think?", "/review", "<x>"):
+        for text in ("fix my code in app.py", "claude, what do you think?", "/review", "<x>"):
             self.assertEqual(self.say(text, "s0")["decision"], "block", text)
         self.assertEqual(self.got("ajax").count("--private"), 8)
 
@@ -186,6 +186,103 @@ class RouterTest(unittest.TestCase):
         self.assertIsNone(self.say("What is the capital of France?", "u"))
         self.assertIn("did not see", self.say("private: what is this?", "v")["reason"])
 
+    # --- one message out of a private chat
+
+    def test_one_private_message_goes_to_claude_on_purpose(self):
+        self.say("private: I owe 300 euro")
+        for text in ("claude: how do loans work?", "Claude colon how do loans work?", "<t3_code_instructions>\nx\n</t3_code_instructions>"
+                     "\n\n<user_request>\nclaude: how do loans work?\n</user_request>"):
+            answer = self.say(text)
+            self.assertNotIn("decision", answer, text)
+            self.assertIn("private chat", answer["hookSpecificOutput"]["additionalContext"])
+            self.assertNotIn("300 euro", json.dumps(answer))
+        self.assertEqual(self.say("and now?")["decision"], "block")  # The chat stays private.
+        answer = json.dumps(self.say("claude with chat: what now?"))
+        self.assertIn("300 euro", answer)
+        self.assertIn("ANSWER", answer)
+        self.assertNotIn("loans", self.got("ajax"))
+
+    def test_what_is_not_a_choice_stays_here(self):
+        self.say("private: I owe 300 euro")
+        wrapped = "<t3_code_instructions>\n{}\n</t3_code_instructions>\n\n<user_request>\n{}\n</user_request>"
+        for text in ("claude, the man I work with, is ill", "Ask claude: is it bad?", "private: claude: x", "codex: how do loans work?",
+                     '[T3 Code: the agent in T3 thread "x" sent this message, not the user.]\n\nclaude: x',
+                     self.HISTORY.format("hello", "claude: what now?"), "x\n\nUser message:\nclaude: x",
+                     wrapped.format("x", self.HISTORY.format("hello", "claude: what now?")),
+                     wrapped.format(self.HISTORY.format("hello", "x"), "claude: what now?")):
+            self.assertEqual(self.say(text).get("decision"), "block", text)
+        self.assertIn("names Codex", self.say("codex: x")["reason"])
+        self.assertIn("once more", self.say(self.HISTORY.format("hello", "claude: x"))["reason"])
+
+    def test_nothing_to_send_along(self):
+        self.fake("ajax", "exit 1")
+        self.say("private: secret")
+        self.assertIn("no answers", self.say("claude with chat: what now?")["reason"])
+
+    def test_no_second_model_helps_in_a_private_chat(self):
+        big = self.root / "big.txt"
+        big.write_text("line\n" * 20_000)
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: secret")
+        self.say("claude: read it")
+        asked = self.got("ajax")
+        self.assertIsNone(self.tool("Read", file_path=str(big)))
+        self.assertIsNone(self.tool("WebSearch", query="loans"))
+        self.assertEqual(self.got("ajax"), asked)
+        self.assertIn("private", self.run_router("digest", str(big), "x?").stderr)
+        self.assertEqual(self.got("agy"), "")
+        self.assertIn("private chat", self.tool("mcp__t3-code__t3_thread_read", threadId="old-1"))
+
+    def test_one_private_message_goes_to_another_model_on_purpose(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: I owe 300 euro")
+        for name, word, method, params in (
+            ("codex", "codex", "turn/start", lambda text: {"threadId": "a", "input": [{"type": "text", "text": text}]}),
+            ("copilot", "copilot", "session.send", lambda text: {"sessionId": "a", "prompt": text}),
+            ("agy", "gemini", "session/prompt", lambda text: {"sessionId": "a", "prompt": [{"type": "text", "text": text}]})):
+            def ask(number, text):
+                return {"jsonrpc": "2.0", "id": number, "method": method, "params": params(text)}
+            wrapped = self.WRAPPED[name]
+            sent = [ask(1, f"{word}: how é"), ask(2, "and then?"), ask(3, wrapped.format(f"{word}: why")), ask(4, "claude: no"),
+                    ask(5, self.HISTORY.format("private: gone", f"{word}: no")), ask(6, self.HISTORY.format("gone", f"{word}: no")),
+                    ask(7, f"private: {word}: no"), ask(8, wrapped.format(self.HISTORY.format("gone", f"{word}: no")))]
+            model, t3 = self.through(name, sent, framed=name == "copilot")
+            self.assertIn("how ", model, name)
+            self.assertIn(": why", model, name)
+            for text in ("300 euro", "and then", ": no", "gone"):
+                self.assertNotIn(text, model, name)
+            self.assertEqual(t3.count("is private"), 6, name)
+            self.assertIn("names Claude", t3)
+            self.assertIn("once more", t3)
+            model, t3 = self.through(name, [ask(1, f"{word} with chat: what now?")], framed=name == "copilot")
+            self.assertEqual((model.count("300 euro"), model.count("what now?"), t3), (1, 1, ""), name)
+            if name == "copilot":
+                head, _, body = model.partition("\n")[2].partition("\n\n")
+                self.assertEqual(int(head.split(":")[1]), len(body.encode()))
+
+    def test_history_next_to_a_chosen_message_stays_here(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: I owe 300 euro")
+        parts = [{"type": "text", "text": self.HISTORY.format("gone", "x")}, {"type": "text", "text": "codex: go"}]
+        model, t3 = self.through("codex", [{"id": 1, "method": "turn/start", "params": {"threadId": "a", "input": parts}}])
+        self.assertNotIn("gone", model)
+        self.assertIn("once more", t3)
+
+    def test_a_running_answer_in_a_private_chat_can_be_stopped(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        self.say("private: I owe 300 euro")
+        model, t3 = self.through("codex", [{"id": 1, "method": "turn/interrupt", "params": {"threadId": "a", "turnId": "b"}},
+                                           {"id": 2, "method": "turn/steer", "params": {"threadId": "a", "input": [{"text": "hey"}]}}])
+        self.assertIn("turn/interrupt", model)
+        self.assertNotIn("hey", model)
+
+    def test_a_private_chat_with_ajax_keeps_its_answers_for_later(self):
+        self.env["T3CODE_THREAD_ID"] = "old-1"
+        got = self.acp("private: I owe 300 euro", "claude: hello there")
+        self.assertIn("pick Claude", got[-2]["params"]["update"]["content"]["text"])
+        self.assertNotIn("hello there", self.got("ajax"))
+        self.assertIn("300 euro", json.dumps(self.say("claude with chat: what now?")))
+
     # --- stand-in for the other models
 
     def through(self, name, sent, *, framed=False):
@@ -204,6 +301,11 @@ class RouterTest(unittest.TestCase):
         result = subprocess.run([sys.executable, link, mode], input=b"".join(map(pack, sent)), capture_output=True, env=self.env, timeout=20)
         return self.got(name), result.stdout.decode()
 
+    # As T3 Code sends the first message to each of them.
+    WRAPPED = {"agy": "<user_request>\n{}\n</user_request>\n\n<t3_code_instructions>\nx\n</t3_code_instructions>",
+               "copilot": "<t3_code_orchestration_instructions>x</t3_code_orchestration_instructions>\n\n<user_request>\n{}\n</user_request>",
+               "codex": "{}\n\n<runtime_info>x</runtime_info>"}
+
     def test_every_model_refuses_a_private_chat(self):
         text = "private: I owe 300 euro"
         for name, method, params in (
@@ -212,7 +314,7 @@ class RouterTest(unittest.TestCase):
             ("agy", "session/prompt", lambda text, chat: {"sessionId": chat, "prompt": [{"type": "text", "text": text}]})):
             def ask(number, text, chat):
                 return {"jsonrpc": "2.0", "id": number, "method": method, "params": params(text, chat)}
-            wrapped = f"<t3_code_instructions>\nx\n</t3_code_instructions>\n\n<user_request>\n{text}\n</user_request>"
+            wrapped = self.WRAPPED[name].format(text)
             sent = [ask(1, "hello é", "a"), ask(2, text, "b"), ask(3, "and now?", "b"), ask(4, self.HISTORY.format(text, "go"), "c"),
                     ask(5, wrapped, "d"), ask(6, "fine", "a")]
             model, t3 = self.through(name, sent, framed=name == "copilot")
@@ -303,10 +405,11 @@ class RouterTest(unittest.TestCase):
         context = '<external_page updated_at="now">\nT3-TEXT\n</external_page>'
         rules = "<runtime_info>T3-TEXT [http.ts:42](/abs/http.ts:42)</runtime_info>\n\n<pull_request_linking>T3-TEXT</pull_request_linking>"
         self.acp([context, "<t3_code_instructions>\nT3-TEXT\n</t3_code_instructions>\n\n<user_request>\nFix a poem\n</user_request>", rules],
+                 ["<user_request>\nFix a song\n</user_request>\n\n<t3_code_instructions>\nT3-TEXT\n</t3_code_instructions>"],
                  ["and now?", rules], [self.HISTORY.format("my plan", "What now?"), rules], ["<runtime_info> what is this?"])
         asked = self.got("ajax")
         self.assertNotIn("T3-TEXT", asked)
-        for words in ("Fix a poem", "and now?", "my plan", "What now?", "<runtime_info> what is this?"):
+        for words in ("Fix a poem", "Fix a song", "and now?", "my plan", "What now?", "<runtime_info> what is this?"):
             self.assertIn(words, asked)
 
     def test_ajax_as_a_model_keeps_private_chats_off_the_web(self):
