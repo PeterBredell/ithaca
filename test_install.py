@@ -73,6 +73,16 @@ class InstallTest(unittest.TestCase):
         self.install.T3.write_text(json.dumps(t3))
         self.assertEqual(self.connect(False)[0]["textGenerationModelSelection"]["model"], "own choice")
 
+    def test_a_model_of_the_user_called_ajax_comes_back(self):
+        t3 = json.loads(self.install.T3.read_text())
+        theirs = {"displayName": "Theirs", "driver": "acpRegistry", "config": {"source": "local", "commandPath": "/opt/theirs"}}
+        t3["providerInstances"]["ajax"] = theirs
+        self.install.T3.write_text(json.dumps(t3))
+        self.connect()
+        ours = self.connect()[0]["providerInstances"]["ajax"]
+        self.assertEqual(ours["config"]["commandPath"], str(self.install.BIN / "agent-router"))
+        self.assertEqual(self.connect(False)[0], t3)
+
     def test_it_names_models_that_cannot_keep_a_private_chat(self):
         t3, _ = self.connect()
         self.assertEqual([name for name, _ in self.install.unguarded(t3)], ["pi"])

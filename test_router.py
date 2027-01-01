@@ -227,8 +227,14 @@ class RouterTest(unittest.TestCase):
         item = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": self.HISTORY.format("private: x y", "go")}]}
         model, t3 = self.through("codex", [{"id": 1, "method": "thread/inject_items", "params": {"threadId": "a", "items": [item]}},
                                            {"id": 2, "method": "turn/start", "params": {"threadId": "a", "input": []}}])
-        self.assertNotIn("inject", model)
-        self.assertEqual(t3.count("is private"), 2)
+        self.assertEqual(model, "app-server\n")  # Only its arguments.
+        self.assertEqual(t3.count("is private"), 1)
+        self.assertNotIn('"error": {', t3)  # T3 would show that, and never ask the question.
+        (self.root / "state").chmod(0o500)  # What cannot be remembered as private stops right here.
+        self.addCleanup((self.root / "state").chmod, 0o700)
+        model, t3 = self.through("codex", [{"id": 1, "method": "thread/inject_items", "params": {"threadId": "b", "items": [item]}}])
+        self.assertEqual(model, "app-server\n")
+        self.assertIn('"error": {', t3)
 
     def test_what_a_tool_read_is_not_a_private_mark(self):
         header = "private:\n  int x;"
@@ -544,8 +550,8 @@ class RouterTest(unittest.TestCase):
         self.fake("claude", 'cat "$CALLS/events"; exit 3')
         out = self.as_claude("--input-format", "stream-json", stdin="in")
         lines = [json.loads(line) for line in out.stdout.splitlines()]
-        self.assertEqual([line["type"] for line in lines], ["system", "assistant", "result"])
-        self.assertEqual(lines[1]["message"]["content"][0]["text"], "Paris")
+        self.assertEqual([line["type"] for line in lines], ["assistant", "result"])
+        self.assertEqual(lines[0]["message"]["content"][0]["text"], "Paris")
         self.assertEqual(out.returncode, 3)
         self.assertIn("in", self.got("claude"))
 

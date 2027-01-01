@@ -506,14 +506,13 @@ def die_with_parent():
 
 
 def chat(real, args):
-    """Pass everything through, and show a hook's answer, which T3 leaves out."""
+    """Pass everything through, and show a hook's answer as a normal one."""
     process = subprocess.Popen([real, *args], stdout=subprocess.PIPE, preexec_fn=die_with_parent)
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(number, lambda got, _: process.send_signal(got))
     for line in process.stdout:
-        sys.stdout.buffer.write(line)
-        if b'"blocked_by_hook"' in line:
-            sys.stdout.buffer.write(shown(line))
+        # T3 would show its own line as a warning, above the same text.
+        sys.stdout.buffer.write(b'"blocked_by_hook"' in line and shown(line) or line)
         sys.stdout.buffer.flush()
     code = process.wait()
     return code if code >= 0 else 128 - code
@@ -634,6 +633,8 @@ def refusal(message):
                 {"method": "turn/started", "params": {"threadId": chat, "turn": started}},
                 {"method": "item/completed", "params": {"threadId": chat, "turnId": turn, "item": item, "completedAtMs": int(now * 1000)}},
                 {"method": "turn/completed", "params": {"threadId": chat, "turn": {**started, "status": "completed", "completedAt": int(now)}}}]
+    if method == "thread/inject_items":  # The earlier chat, after a switch to this model. The question itself comes next, and gets the reason.
+        return [{"id": number, "result": {}}]
     if method == "session.send":
         def event(kind, **data):
             return {"method": "session.event", "params": {"sessionId": chat, "event": {
@@ -678,6 +679,7 @@ def guard(name, args):
                 except Exception as error:  # Not knowing counts as private.
                     print(f"agent-router: {error!r}", file=sys.stderr)
                     refused = True
+                    message["method"] = ""  # It may not be remembered, so end it with an error, which stops T3.
                 if not refused:
                     process.stdin.write(raw)
                     process.stdin.flush()

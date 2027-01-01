@@ -155,6 +155,8 @@ def t3_off(data, before):
                 instance.pop("config")
     for name in before.get("added", []):
         providers.pop(name, None)
+    if before.get("ajax"):
+        providers["ajax"] = before["ajax"]
     if "titles" in before and data.get("textGenerationModelSelection") == TITLES:
         data.pop("textGenerationModelSelection")
         if before["titles"]:
@@ -164,20 +166,24 @@ def t3_off(data, before):
 def t3_on(data, before):
     """Returns what was there before, so that --off can put it back."""
     earlier = before.get("added", [])
-    t3_off(data, {**before, "added": []})  # Keep these on a second run: the user may have changed their settings.
+    t3_off(data, {**before, "added": [], "ajax": None})  # Keep these on a second run: the user may have changed their settings.
     providers = data.setdefault("providerInstances", {})
     added = [name for name in ("claudeAgent", "codex", "ajax") if name not in providers or name in earlier]
-    before = {"added": added, "titles": data.get("textGenerationModelSelection"),
+    program = str(BIN / "agent-router")
+    theirs, ajax = before.get("ajax"), providers.get("ajax")
+    if ajax and ajax.get("config", {}).get("commandPath") != program:
+        theirs = theirs or dict(ajax)  # The user has another model with this name.
+    before = {"added": added, "ajax": theirs, "titles": data.get("textGenerationModelSelection"),
               "binaryPath": {name: path for name, instance in providers.items()
                              if (path := instance.get("config", {}).get("binaryPath"))}}
     for name in ("claudeAgent", "codex"):
         providers.setdefault(name, {"driver": name})
     providers.setdefault("ajax", {"displayName": "Ajax", "enabled": True}).update(driver="acpRegistry", config={
-        "source": "local", "commandPath": str(BIN / "agent-router"), "commandArgs": ["acp"]})
+        "source": "local", "commandPath": program, "commandArgs": ["acp"]})
     for instance in providers.values():
-        program = t3_program(instance.get("driver"), instance)
-        if isinstance(program, Path):
-            instance.setdefault("config", {})["binaryPath"] = str(program)
+        stand_in = t3_program(instance.get("driver"), instance)
+        if isinstance(stand_in, Path):
+            instance.setdefault("config", {})["binaryPath"] = str(stand_in)
     # T3 sends the first message to this model for a title. Its default is Codex, which would see private chats.
     data["textGenerationModelSelection"] = dict(TITLES)
     return before
