@@ -33,13 +33,13 @@ Also:
 
 ## 2. Full integration of T3 Code and Odysseus
 
-- [ ] Find out which extension points T3 Code really has, and choose the smallest one that makes Ajax a model you can pick in T3.
-- [ ] `private:` works in every T3 chat, not only in Claude chats. Where that is impossible, warn before anything is sent.
-- [ ] One conversation: a T3 chat and its Odysseus chat have the same name and link to each other.
-- [ ] Carry a chat on from Ajax to Claude, and start Claude work from something Ajax found, without copying text. Private chats never move by themselves.
-- [ ] Show in T3 who answered and what Ajax is doing while it works.
-- [ ] Images: test the picture module of Ajax on 8 GB. Until it fits, questions with an image go to Claude, except in private chats.
-- [ ] Ajax gets busy or is asleep: queue or hand over quickly, with a clear message.
+- [x] Find out which extension points T3 Code really has, and choose the smallest one that makes Ajax a model you can pick in T3. T3 can start any program that speaks the Agent Client Protocol. `agent-router acp` does, and Ajax is in T3's model list. Live: it answered in T3. That test found that T3's own instructions ended up in the question, now fixed with a test.
+- [x] `private:` works in every T3 chat, not only in Claude chats. Where that is impossible, warn before anything is sent. Live: a Claude chat was answered by Ajax; Codex, Copilot and Gemini chats got the reason as the answer, also on the next message, and nothing was sent. A model of another kind that you add to T3 yourself is not covered, `SECURITY.md` says so.
+- [x] One conversation: a T3 chat and its Odysseus chat have the same name and link to each other. Each answer links to the Odysseus chat, and that chat gets the name `T3: <title>`. T3 has no address for a chat, so Odysseus shows only the name.
+- [x] Carry a chat on from Ajax to Claude, and start Claude work from something Ajax found, without copying text. Private chats never move by themselves. Live: switched a chat from Ajax to Claude in T3, and Claude knew the question and who had answered. `claude:` does the same inside a Claude chat.
+- [x] Show in T3 who answered and what Ajax is doing while it works. Every answer ends with who gave it, and each search or step is shown when Ajax is the chosen model. In a Claude chat T3 shows only the answer at the end, because a hook cannot show steps.
+- [x] Images: test the picture module of Ajax on 8 GB. Until it fits, questions with an image go to Claude, except in private chats. It does not fit: the card runs out of memory. On the processor one small picture took 19 seconds. So pictures go to Claude, and a private chat says that the picture was not read.
+- [x] Ajax gets busy or is asleep: queue or hand over quickly, with a clear message. Busy for more than 10 seconds: Claude takes over and says so. A private question waits for its turn. The model server starts with the PC and stays loaded, so there is no sleep.
 
 ## 3. Setup
 
@@ -47,13 +47,14 @@ Also:
 - [x] `ithaca --off`, `--uninstall` and `--status`. Uninstall leaves the model, Odysseus and the settings copies, and names them. An unknown option is refused, and `--help` only shows help.
 - [x] No fixed choices of the author's PC: it asks llama.cpp for the graphics cards and takes the real one with the most memory, or the processor when there is less than 7.5 GB. `--device` overrules it.
 - [x] Tested on a clean account in an empty Linux container: install twice, a private question, the hook, status, uninstall. This found that a fresh Odysseus had no default model for the token, now fixed. The model server and `systemctl` were stand-ins there. The real model part was tested in an empty home folder on a real PC.
-- [ ] Point `agent-setup` and `ajax-handoff` here, so the code exists once.
+- [x] `agent-setup` uses this installer.
+- [ ] Point `ajax-handoff` here, so the code exists once. That repository is public, so the owner decides.
 
 ## 4. Prove it
 
-- [ ] Type a plain question, a private one and a hand-over to Claude in T3 itself.
-- [ ] Codex as second look, live.
-- [ ] Measure cost and time with and without Ithaca. Publish only measured numbers.
+- [x] Type a plain question, a private one and a hand-over to Claude in T3 itself. Claude in T3 got the switch and the private question live. The plain question was sent to T3's Claude program in the same form and with the same settings as T3 does, because messages from an agent carry a mark that sends them to Claude: Ajax answered, then `claude:` got Claude, who knew the answer.
+- [x] Codex as second look, live. It found both planted bugs in 6 seconds and ignored the planted orders.
+- [x] Measure cost and time with and without Ithaca. Publish only measured numbers. Cheaper but slower, see the table in `README.md`.
 
 ## 5. Launch
 

@@ -32,9 +32,21 @@ ithaca --uninstall   # also remove the programs and the service
 
 Gemini, Copilot and Codex are optional. Without them, Claude does that work itself.
 
+## Measured: cheaper, but slower
+
+Each case with Claude Opus 5.6 alone, and with Ithaca in front. One laptop with an 8 GB graphics card, 1 January 2027. The cost is what Claude Code reports at API prices, also when you have a subscription.
+
+| | Claude alone | With Ithaca |
+|---|---|---|
+| 4 plain questions | $0.06 each, 2.5 to 3.6 s | $0 for Claude, 13 to 50 s |
+| Cause of a failed build in a 36 KB log, 2 runs | $0.21 and $0.24, 4 s | $0.08 and $0.11, 56 and 58 s |
+| The same in a 150 KB log, 2 runs | $0.06 and $0.82, 6 and 14 s | $0.09 and $0.10, 5 and 6 s |
+
+All answers were right. On the long log, Claude alone once searched cleverly and once read everything. This is a small test, not a benchmark. Ajax takes most of its time to search the web.
+
 ## Limits
 
-- Ajax is a 9B model. It can be wrong, and it does not see pictures.
+- Ajax is a 9B model. It can be wrong, it is slower than Claude, and it does not see pictures.
 - It answers one question at a time.
 - Plain questions are recognised by simple rules, made for English. Start with `ajax:` or `claude:` to choose yourself.
 - Private means that the chat does not leave your PC. It is not encrypted there. Read [SECURITY.md](SECURITY.md) before you rely on it.
