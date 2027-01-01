@@ -23,7 +23,7 @@ Three separate checks:
 
 - [x] Check 1, code: every place in `agent-router` and `ajax` where text from a user, file, page or model reaches a command, a path, a log or another model was read. It gave the three later findings above.
 - [x] Check 2, attack. With stand-ins that write down all they get, a private message in nine situations: Odysseus stopped, Odysseus on another PC, `ajax` missing, its settings broken, the router missing, the hook killed in two ways, the state folder read-only or replaced by a file. All nine blocked, nothing reached another model. Live: a file with orders to open a web address, search and run a command (Ajax did none of it), and a diff with orders to read a file and write another (Codex did neither, and still found both real bugs).
-- [ ] Check 3, independent: a reviewer that did not write the code, on the final commit.
+- [x] Check 3, independent: Codex, which did not write the code, reviewed commit `f68ce0c`. One finding: a password inside a database address (`postgresql://name:password@host`) in a diff was not recognised and went to the second look. Fixed with a test, together with `Bearer` keys and the keys of GitLab and Hugging Face.
 
 Also:
 

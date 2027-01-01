@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import runpy
 import shlex
 import shutil
 import sqlite3
@@ -477,6 +478,15 @@ class RouterTest(unittest.TestCase):
         self.repo("password = 'hunter2hunter2'\n" * 50)
         self.assertIsNone(self.tool("Bash", command="cd r && git commit -m x"))
         self.assertEqual(self.got("copilot") + self.got("codex"), "")
+
+    def test_it_knows_a_secret_from_ordinary_code(self):
+        secret = runpy.run_path(str(ROUTER))["SECRET"]
+        for text in ('"postgresql://alice:supersecret@db.example.test/app"', "redis://:supersecret@cache/0", "glpat-abcdefghij0123456789",
+                     "Authorization: Bearer abcdef0123456789abcdef"):
+            self.assertRegex(text, secret)
+        for text in ("http://127.0.0.1:7011/#chat", "https://example.com/a:b@c", 'f"postgresql://{user}:{password}@{host}/app"',
+                     "a bearer of bad news", "git@github.com:someone/thing.git"):
+            self.assertNotRegex(text, secret)
 
     # --- stand-in for claude
 
